@@ -1,0 +1,123 @@
+version: "3.8"
+
+services:
+  mysql:
+    image: mysql:8
+    container_name: planes-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: rootpassword
+      MYSQL_DATABASE: planes_db
+      MYSQL_USER: planes_user
+      MYSQL_PASSWORD: planes_password
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./express-planes-db/init.sql:/docker-entrypoint-initdb.d/init.sql
+    networks:
+      - planes-network
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build:
+      context: ./express-planes
+      dockerfile: Dockerfile
+    container_name: planes-api
+    environment:
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_USER: planes_user
+      DB_PASSWORD: planes_password
+      DB_NAME: planes_db
+      OPENSEARCH_HOST: opensearch
+      OPENSEARCH_PORT: 9200
+      PORT: 3001
+    ports:
+      - "3001:3001"
+    depends_on:
+      mysql:
+        condition: service_healthy
+      opensearch:
+        condition: service_healthy
+    networks:
+      - planes-network
+    volumes:
+      - ./express-planes:/app
+      - /app/node_modules
+
+  frontend:
+    build:
+      context: ./react-planes
+      dockerfile: Dockerfile
+    container_name: planes-frontend
+    environment:
+      REACT_APP_API_URL: http://localhost:3001
+      CHOKIDAR_USEPOLLING: "true"
+      WATCHPACK_POLLING: "true"
+      HOST: "0.0.0.0"
+    ports:
+      - "3000:3000"
+    stdin_open: true
+    tty: true
+    depends_on:
+      - api
+    networks:
+      - planes-network
+    volumes:
+      - ./react-planes:/app
+      - /app/node_modules
+
+  opensearch:
+    image: opensearchproject/opensearch:3.3.2
+    container_name: planes-opensearch
+    environment:
+      - discovery.type=single-node
+      - plugins.security.disabled=true
+      - "OPENSEARCH_JAVA_OPTS=-Xms512m -Xmx512m"
+      - "OPENSEARCH_INITIAL_ADMIN_PASSWORD=OpenSearch2024!@#$"
+    ports:
+      - "9200:9200"
+      - "9600:9600"
+    volumes:
+      - opensearch_data:/usr/share/opensearch/data
+    networks:
+      - planes-network
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "curl -f http://localhost:9200/_cluster/health?pretty || exit 1",
+        ]
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      start_period: 60s
+
+  opensearch-dashboards:
+    image: opensearchproject/opensearch-dashboards:3.3.0
+    container_name: planes-opensearch-dashboards
+    ports:
+      - "5601:5601"
+    environment:
+      - 'OPENSEARCH_HOSTS=["http://opensearch:9200"]'
+      - "DISABLE_SECURITY_DASHBOARDS_PLUGIN=true"
+      - "SERVER_HOST=0.0.0.0"
+    volumes:
+      - ./opensearch-dashboards/opensearch_dashboards.yml:/usr/share/opensearch-dashboards/config/opensearch_dashboards.yml:ro
+    networks:
+      - planes-network
+    depends_on:
+      opensearch:
+        condition: service_healthy
+
+volumes:
+  mysql_data:
+  opensearch_data:
+
+networks:
+  planes-network:
+    driver: bridge

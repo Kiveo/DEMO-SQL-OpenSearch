@@ -1,0 +1,10 @@
+How Data Sync Works
+====================
+
+MySQL stores my data. OpenSearch handles search. The API keeps them synchronized.
+
+When the API starts, it copies all airplanes from MySQL to OpenSearch. This runs in the background so the API doesn't block.
+
+When I create an airplane, it saves to MySQL first, then sends to OpenSearch. Updates work the same way - MySQL gets updated, then OpenSearch. Deletes remove from both.
+
+OpenSearch operations run in the background. If OpenSearch is down, the API still works and sync continues once it's back up.
